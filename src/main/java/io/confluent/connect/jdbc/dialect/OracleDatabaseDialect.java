@@ -159,14 +159,9 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
       case STRING:
         return maybeBindStringPrimitive(statement, index, schema, value, colDef, fieldName);
       case BYTES:
-        if (colDef.type() == Types.CLOB) {
-          // Oracle stores BYTES bound to a CLOB as hexadecimal text and truncates or rejects
-          // larger values, so the conversion is mostly corrupted.
-          if (unsupportedTypeConversionBehavior == UnsupportedTypeConversionBehavior.FAIL) {
-            throw unsupportedTypeConversion(schema.type(), colDef, fieldName);
-          }
-
-          break;
+        if (colDef.type() == Types.CLOB
+            && unsupportedTypeConversionBehavior == UnsupportedTypeConversionBehavior.FAIL) {
+          throw unsupportedTypeConversion(schema.type(), colDef, fieldName);
         }
         if (colDef.type() != Types.BLOB) {
           break;

@@ -15,7 +15,9 @@
 
 package io.confluent.connect.jdbc.dialect;
 
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig;
 import io.confluent.connect.jdbc.util.ColumnDefinition;
+import io.confluent.connect.jdbc.util.ColumnId;
 import io.confluent.connect.jdbc.util.DateTimeUtils;
 import java.io.ByteArrayInputStream;
 import java.io.StringReader;
@@ -33,6 +35,7 @@ import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.Schema.Type;
 import org.apache.kafka.connect.data.Time;
 import org.apache.kafka.connect.data.Timestamp;
+import org.apache.kafka.connect.errors.ConnectException;
 import org.junit.Test;
 
 import io.confluent.connect.jdbc.util.QuoteMethod;
@@ -41,9 +44,11 @@ import io.confluent.connect.jdbc.util.TableId;
 import oracle.jdbc.OraclePreparedStatement;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Matchers.any;
 import static org.mockito.Matchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -376,6 +381,67 @@ public class OracleDatabaseDialectTest extends BaseDialectTest<OracleDatabaseDia
     verify(statement, times(1)).setBlob(eq(index), any(ByteArrayInputStream.class));
     dialect.bindField(statement, index, schema, value, colDefBinary, field);
     verify(statement, times(1)).setBytes(index, value);
+  }
+
+  @Test
+  public void shouldHandleUnsupportedTypeConversionBehavior() throws SQLException {
+    OracleDatabaseDialect allowDialect = new OracleDatabaseDialect(sinkConfigWithUrl(
+        "jdbc:oracle:thin://something",
+        JdbcSinkConfig.UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG, "allow_corrupted_write"));
+    OracleDatabaseDialect failDialect =
+        new OracleDatabaseDialect(sinkConfigWithUrl("jdbc:oracle:thin://something"));
+    int index = ThreadLocalRandom.current().nextInt();
+    String field = "sample";
+    Schema schema = Schema.BYTES_SCHEMA;
+    byte[] value = new byte[]{42};
+    ColumnDefinition colDefClob = mock(ColumnDefinition.class);
+    when(colDefClob.type()).thenReturn(Types.CLOB);
+    when(colDefClob.typeName()).thenReturn("CLOB");
+    when(colDefClob.id()).thenReturn(
+        new ColumnId(new TableId(null, "APP", "NOTES"), "TXT"));
+    String expectedMessage = "Unsupported type conversion: field 'sample' has Kafka Connect type "
+        + "BYTES, but target column \"APP\".\"NOTES\".TXT is CLOB. The connector cannot write a "
+        + "BYTES value to a CLOB column correctly, so the stored data would be corrupted or "
+        + "truncated. Produce this field with a type that matches the column, or change the "
+        + "column type to one that matches the field. To write the data anyway, set "
+        + "unsupported.type.conversion.behavior=allow_corrupted_write and restart the connector.";
+    ColumnDefinition colDefBlob = mock(ColumnDefinition.class);
+    when(colDefBlob.type()).thenReturn(Types.BLOB);
+
+    // BYTES to CLOB (allow_corrupted_write)
+    PreparedStatement stmtAllowBytes = mock(PreparedStatement.class);
+    allowDialect.bindField(stmtAllowBytes, index, schema, value, colDefClob, field);
+    verify(stmtAllowBytes, times(1)).setBytes(index, value);
+
+    PreparedStatement stmtAllowByteBuffer = mock(PreparedStatement.class);
+    allowDialect.bindField(
+        stmtAllowByteBuffer, index, schema, ByteBuffer.wrap(value), colDefClob, field);
+    verify(stmtAllowByteBuffer, times(1)).setBytes(index, value);
+
+    // BYTES to CLOB (fail)
+    PreparedStatement stmtFailBytes = mock(PreparedStatement.class);
+    Throwable thrown = assertThrows(ConnectException.class, () -> {
+      failDialect.bindField(stmtFailBytes, index, schema, value, colDefClob, field);
+    });
+    assertEquals(expectedMessage, thrown.getMessage());
+    verify(stmtFailBytes, never()).setBytes(eq(index), any(byte[].class));
+
+    PreparedStatement stmtFailByteBuffer = mock(PreparedStatement.class);
+    thrown = assertThrows(ConnectException.class, () -> {
+      failDialect.bindField(
+          stmtFailByteBuffer, index, schema, ByteBuffer.wrap(value), colDefClob, field);
+    });
+    assertEquals(expectedMessage, thrown.getMessage());
+    verify(stmtFailByteBuffer, never()).setBytes(eq(index), any(byte[].class));
+
+    // BYTES to BLOB
+    PreparedStatement stmtAllowBlob = mock(PreparedStatement.class);
+    allowDialect.bindField(stmtAllowBlob, index, schema, value, colDefBlob, field);
+    verify(stmtAllowBlob, times(1)).setBlob(eq(index), any(ByteArrayInputStream.class));
+
+    PreparedStatement stmtFailBlob = mock(PreparedStatement.class);
+    failDialect.bindField(stmtFailBlob, index, schema, value, colDefBlob, field);
+    verify(stmtFailBlob, times(1)).setBlob(eq(index), any(ByteArrayInputStream.class));
   }
 
   @Override

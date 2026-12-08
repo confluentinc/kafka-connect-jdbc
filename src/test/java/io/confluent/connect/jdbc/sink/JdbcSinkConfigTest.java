@@ -20,6 +20,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig.UnsupportedTypeConversionBehavior;
 import io.confluent.connect.jdbc.util.EnumRecommender;
 import io.confluent.connect.jdbc.util.TableType;
 
@@ -186,6 +187,47 @@ public class JdbcSinkConfigTest {
     props.put(JdbcSinkConfig.CREDENTIALS_PROVIDER_CLASS_CONFIG,
         SqliteHelper.class.getName());
     createConfig();
+  }
+
+  @Test
+  public void shouldValidateUnsupportedTypeConversionBehavior() {
+    String key = JdbcSinkConfig.UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG;
+
+    createConfig();
+    assertEquals(UnsupportedTypeConversionBehavior.FAIL, config.unsupportedTypeConversionBehavior);
+
+    props.put(key, "fail");
+    createConfig();
+    assertEquals(UnsupportedTypeConversionBehavior.FAIL, config.unsupportedTypeConversionBehavior);
+
+    props.put(key, "FAIL");
+    createConfig();
+    assertEquals(UnsupportedTypeConversionBehavior.FAIL, config.unsupportedTypeConversionBehavior);
+
+    props.put(key, "allow_corrupted_write");
+    createConfig();
+    assertEquals(
+        UnsupportedTypeConversionBehavior.ALLOW_CORRUPTED_WRITE,
+        config.unsupportedTypeConversionBehavior);
+
+    props.put(key, "ALLOW_CORRUPTED_WRITE");
+    createConfig();
+    assertEquals(
+        UnsupportedTypeConversionBehavior.ALLOW_CORRUPTED_WRITE,
+        config.unsupportedTypeConversionBehavior);
+
+    props.put(key, "");
+    assertThrows(ConfigException.class, this::createConfig);
+
+    props.put(key, "warn");
+    assertThrows(ConfigException.class, this::createConfig);
+
+    props.put(key, "Allow_Corrupted_Write");
+    assertThrows(ConfigException.class, this::createConfig);
+
+    assertEquals(
+        Arrays.asList("fail", "allow_corrupted_write"),
+        JdbcSinkConfig.CONFIG_DEF.configKeys().get(key).recommender.validValues(key, null));
   }
 
   protected void createConfig() {

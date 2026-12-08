@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -74,6 +75,11 @@ public class JdbcSinkConfig extends AbstractConfig {
   public enum TimestampPrecisionMode {
     MICROSECONDS,
     NANOSECONDS
+  }
+
+  public enum UnsupportedTypeConversionBehavior {
+    FAIL,
+    ALLOW_CORRUPTED_WRITE
   }
 
   public static final List<String> DEFAULT_KAFKA_PK_NAMES = Collections.unmodifiableList(
@@ -305,6 +311,22 @@ public class JdbcSinkConfig extends AbstractConfig {
           + "the timestamp will be converted to microsecond precision. If set to "
           + "nanoseconds the timestamp will be converted to nanoseconds precision.";
 
+  public static final String UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG =
+      "unsupported.type.conversion.behavior";
+  public static final String UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DEFAULT =
+      UnsupportedTypeConversionBehavior.FAIL.toString();
+  private static final String UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DISPLAY =
+      "Unsupported Type Conversion Behavior";
+  private static final String UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DOC =
+      "Specifies the behavior when an unsupported data conversion is encountered. Some record "
+          + "fields are received as a Connect data type that the connector cannot correctly "
+          + "convert to the type of the target database column. Supported behaviors are:\n"
+          + "``fail``\n"
+          + "    Fail the task when an unsupported conversion is encountered.\n"
+          + "``allow_corrupted_write``\n"
+          + "    Write the value using the legacy behavior, which may store corrupted or "
+          + "truncated data.";
+
   public static final String TIMESTAMP_FIELDS_LIST = "timestamp.fields.list";
   private static final String TIMESTAMP_FIELDS_LIST_DEFAULT = "";
   private static final String TIMESTAMP_FIELDS_LIST_DOC =
@@ -348,6 +370,8 @@ public class JdbcSinkConfig extends AbstractConfig {
       EnumRecommender.in(DateTimezone.values());
   private static final EnumRecommender TIMESTAMP_PRECISION_MODE_RECOMMENDER =
       EnumRecommender.in(TimestampPrecisionMode.values());
+  private static final EnumRecommender UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_RECOMMENDER =
+      EnumRecommender.in(UnsupportedTypeConversionBehavior.values());
   private static final EnumRecommender TABLE_TYPES_RECOMMENDER =
       EnumRecommender.in(TableType.values());
   public static final String MSSQL_USE_MERGE_HOLDLOCK = "mssql.use.merge.holdlock";
@@ -634,6 +658,19 @@ public class JdbcSinkConfig extends AbstractConfig {
             ConfigDef.Width.MEDIUM,
             STRING_OUTPUT_VALUE_COLUMN_NAME_DISPLAY
         )
+        .define(
+            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG,
+            ConfigDef.Type.STRING,
+            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DEFAULT,
+            EnumValidator.in(UnsupportedTypeConversionBehavior.values()),
+            ConfigDef.Importance.LOW,
+            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DOC,
+            DATAMAPPING_GROUP,
+            11,
+            ConfigDef.Width.MEDIUM,
+            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DISPLAY,
+            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_RECOMMENDER
+        )
         // DDL
         .define(
             AUTO_CREATE,
@@ -734,6 +771,7 @@ public class JdbcSinkConfig extends AbstractConfig {
   public final ZoneId zoneId;
   public final ZoneId dateTimeZoneId;
   public final TimestampPrecisionMode timestampPrecisionMode;
+  public final UnsupportedTypeConversionBehavior unsupportedTypeConversionBehavior;
   public final EnumSet<TableType> tableTypes;
   public final boolean useHoldlockInMerge;
 
@@ -771,6 +809,8 @@ public class JdbcSinkConfig extends AbstractConfig {
         ? ZoneOffset.UTC : zoneId;
     timestampPrecisionMode =
         TimestampPrecisionMode.valueOf(getString(TIMESTAMP_PRECISION_MODE_CONFIG).toUpperCase());
+    unsupportedTypeConversionBehavior = UnsupportedTypeConversionBehavior.valueOf(
+        getString(UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG).toUpperCase(Locale.ROOT));
     useHoldlockInMerge = getBoolean(MSSQL_USE_MERGE_HOLDLOCK);
     trimSensitiveLogsEnabled = getBoolean(TRIM_SENSITIVE_LOG_ENABLED);
     dateCalendarSystem = DateCalendarSystem.fromConfigValue(getString(DATE_CALENDAR_SYSTEM_CONFIG));

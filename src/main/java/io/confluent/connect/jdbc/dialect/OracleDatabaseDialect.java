@@ -109,7 +109,6 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
       InsertMode insertMode,
       boolean replaceNullWithDefault
   ) {
-    validateBinaryToTextMappings(fieldsMetadata, tableDefinition);
     return new PreparedStatementBinder(
         this,
         statement,
@@ -122,13 +121,12 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
     );
   }
 
-  private void validateBinaryToTextMappings(
+  @Override
+  public void validateColumnMappings(
       FieldsMetadata fieldsMetadata,
       TableDefinition tableDefinition
   ) {
-    if (binaryToTextHandlingMode != BinaryToTextHandlingMode.FAIL
-        || fieldsMetadata == null
-        || tableDefinition == null) {
+    if (binaryToTextHandlingMode != BinaryToTextHandlingMode.FAIL || tableDefinition == null) {
       return;
     }
     for (SinkRecordField field : fieldsMetadata.allFields.values()) {

@@ -16,8 +16,6 @@
 package io.confluent.connect.jdbc.dialect;
 
 import io.confluent.connect.jdbc.sink.JdbcSinkConfig;
-import io.confluent.connect.jdbc.sink.JdbcSinkConfig.InsertMode;
-import io.confluent.connect.jdbc.sink.JdbcSinkConfig.PrimaryKeyMode;
 import io.confluent.connect.jdbc.sink.metadata.FieldsMetadata;
 import io.confluent.connect.jdbc.sink.metadata.SinkRecordField;
 import io.confluent.connect.jdbc.util.ColumnDefinition;
@@ -54,7 +52,6 @@ import io.confluent.connect.jdbc.util.TableId;
 import oracle.jdbc.OraclePreparedStatement;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.Matchers.any;
 import static org.mockito.Matchers.eq;
@@ -411,7 +408,7 @@ public class OracleDatabaseDialectTest extends BaseDialectTest<OracleDatabaseDia
   }
 
   @Test
-  public void shouldValidateBytesToTextMappingInStatementBinder() {
+  public void shouldValidateBytesToTextColumnMappings() {
     OracleDatabaseDialect failDialect = failDialect();
     OracleDatabaseDialect hexDialect = hexDialect();
     FieldsMetadata bytesValue =
@@ -422,24 +419,23 @@ public class OracleDatabaseDialectTest extends BaseDialectTest<OracleDatabaseDia
     TableDefinition nclob = tableWith("payload", Types.NCLOB, "NCLOB");
 
     ConnectException thrown = assertThrows(ConnectException.class,
-        () -> statementBinder(failDialect, bytesValue, clob));
+        () -> failDialect.validateColumnMappings(bytesValue, clob));
     assertEquals(binaryToTextMessage("payload", "CLOB"), thrown.getMessage());
     thrown = assertThrows(ConnectException.class,
-        () -> statementBinder(failDialect, bytesValue, nclob));
+        () -> failDialect.validateColumnMappings(bytesValue, nclob));
     assertEquals(binaryToTextMessage("payload", "NCLOB"), thrown.getMessage());
-    assertThrows(ConnectException.class, () -> statementBinder(failDialect, bytesKey, clob));
+    assertThrows(ConnectException.class, () -> failDialect.validateColumnMappings(bytesKey, clob));
 
-    assertNotNull(statementBinder(hexDialect, bytesValue, clob));
-    assertNotNull(statementBinder(hexDialect, bytesValue, nclob));
-    assertNotNull(statementBinder(dialect, bytesValue, clob));
-    assertNotNull(statementBinder(failDialect, bytesValue, tableWith("payload", Types.BLOB, "BLOB")));
-    assertNotNull(statementBinder(failDialect, bytesValue, tableWith("other", Types.CLOB, "CLOB")));
-    assertNotNull(statementBinder(failDialect, bytesValue, null));
-    assertNotNull(statementBinder(failDialect, null, clob));
-    assertNotNull(statementBinder(failDialect,
-        fieldsMetadata(new SinkRecordField(Decimal.schema(2), "payload", false)), clob));
-    assertNotNull(statementBinder(failDialect,
-        fieldsMetadata(new SinkRecordField(Schema.STRING_SCHEMA, "payload", false)), clob));
+    hexDialect.validateColumnMappings(bytesValue, clob);
+    hexDialect.validateColumnMappings(bytesValue, nclob);
+    dialect.validateColumnMappings(bytesValue, clob);
+    failDialect.validateColumnMappings(bytesValue, tableWith("payload", Types.BLOB, "BLOB"));
+    failDialect.validateColumnMappings(bytesValue, tableWith("other", Types.CLOB, "CLOB"));
+    failDialect.validateColumnMappings(bytesValue, null);
+    failDialect.validateColumnMappings(
+        fieldsMetadata(new SinkRecordField(Decimal.schema(2), "payload", false)), clob);
+    failDialect.validateColumnMappings(
+        fieldsMetadata(new SinkRecordField(Schema.STRING_SCHEMA, "payload", false)), clob);
   }
 
   private OracleDatabaseDialect failDialect() {
@@ -450,15 +446,6 @@ public class OracleDatabaseDialectTest extends BaseDialectTest<OracleDatabaseDia
     return new OracleDatabaseDialect(sinkConfigWithUrl(
         "jdbc:oracle:thin://something",
         JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG, "hex"));
-  }
-
-  private DatabaseDialect.StatementBinder statementBinder(
-      OracleDatabaseDialect d,
-      FieldsMetadata fields,
-      TableDefinition tableDefn
-  ) {
-    return d.statementBinder(mock(PreparedStatement.class), PrimaryKeyMode.NONE, null,
-        fields, tableDefn, InsertMode.INSERT, false);
   }
 
   private TableDefinition tableWith(String column, int jdbcType, String typeName) {

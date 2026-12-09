@@ -77,9 +77,9 @@ public class JdbcSinkConfig extends AbstractConfig {
     NANOSECONDS
   }
 
-  public enum UnsupportedTypeConversionBehavior {
+  public enum BinaryToTextHandlingMode {
     FAIL,
-    ALLOW_CORRUPTED_WRITE
+    HEX
   }
 
   public static final List<String> DEFAULT_KAFKA_PK_NAMES = Collections.unmodifiableList(
@@ -311,21 +311,20 @@ public class JdbcSinkConfig extends AbstractConfig {
           + "the timestamp will be converted to microsecond precision. If set to "
           + "nanoseconds the timestamp will be converted to nanoseconds precision.";
 
-  public static final String UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG =
-      "unsupported.type.conversion.behavior";
-  public static final String UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DEFAULT =
-      UnsupportedTypeConversionBehavior.FAIL.toString();
-  private static final String UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DISPLAY =
-      "Unsupported Type Conversion Behavior";
-  private static final String UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DOC =
-      "Specifies the behavior when an unsupported data conversion is encountered. Some record "
-          + "fields are received as a Connect data type that the connector cannot correctly "
-          + "convert to the type of the target database column. Supported behaviors are:\n"
+  public static final String BINARY_TO_TEXT_HANDLING_MODE_CONFIG =
+      "binary.to.text.handling.mode";
+  public static final String BINARY_TO_TEXT_HANDLING_MODE_DEFAULT =
+      BinaryToTextHandlingMode.FAIL.toString();
+  private static final String BINARY_TO_TEXT_HANDLING_MODE_DISPLAY =
+      "Binary to Text Handling Mode";
+  private static final String BINARY_TO_TEXT_HANDLING_MODE_DOC =
+      "Specifies how a BYTES field is handled when its target column is a text type such as "
+          + "CLOB or NCLOB. Supported modes are:\n"
           + "``fail``\n"
-          + "    Fail the task when an unsupported conversion is encountered.\n"
-          + "``allow_corrupted_write``\n"
-          + "    Write the value using the legacy behavior, which may store corrupted or "
-          + "truncated data.";
+          + "    Fail the task when a BYTES field targets a CLOB or NCLOB column.\n"
+          + "``hex``\n"
+          + "    The legacy behavior. Bytes are stored as hex text. Depending on size, values may "
+          + "be truncated or rejected by the database.";
 
   public static final String TIMESTAMP_FIELDS_LIST = "timestamp.fields.list";
   private static final String TIMESTAMP_FIELDS_LIST_DEFAULT = "";
@@ -370,8 +369,8 @@ public class JdbcSinkConfig extends AbstractConfig {
       EnumRecommender.in(DateTimezone.values());
   private static final EnumRecommender TIMESTAMP_PRECISION_MODE_RECOMMENDER =
       EnumRecommender.in(TimestampPrecisionMode.values());
-  private static final EnumRecommender UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_RECOMMENDER =
-      EnumRecommender.in(UnsupportedTypeConversionBehavior.values());
+  private static final EnumRecommender BINARY_TO_TEXT_HANDLING_MODE_RECOMMENDER =
+      EnumRecommender.in(BinaryToTextHandlingMode.values());
   private static final EnumRecommender TABLE_TYPES_RECOMMENDER =
       EnumRecommender.in(TableType.values());
   public static final String MSSQL_USE_MERGE_HOLDLOCK = "mssql.use.merge.holdlock";
@@ -659,17 +658,17 @@ public class JdbcSinkConfig extends AbstractConfig {
             STRING_OUTPUT_VALUE_COLUMN_NAME_DISPLAY
         )
         .define(
-            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG,
+            BINARY_TO_TEXT_HANDLING_MODE_CONFIG,
             ConfigDef.Type.STRING,
-            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DEFAULT,
-            EnumValidator.in(UnsupportedTypeConversionBehavior.values()),
+            BINARY_TO_TEXT_HANDLING_MODE_DEFAULT,
+            EnumValidator.in(BinaryToTextHandlingMode.values()),
             ConfigDef.Importance.LOW,
-            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DOC,
+            BINARY_TO_TEXT_HANDLING_MODE_DOC,
             DATAMAPPING_GROUP,
             11,
             ConfigDef.Width.MEDIUM,
-            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_DISPLAY,
-            UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_RECOMMENDER
+            BINARY_TO_TEXT_HANDLING_MODE_DISPLAY,
+            BINARY_TO_TEXT_HANDLING_MODE_RECOMMENDER
         )
         // DDL
         .define(
@@ -771,7 +770,7 @@ public class JdbcSinkConfig extends AbstractConfig {
   public final ZoneId zoneId;
   public final ZoneId dateTimeZoneId;
   public final TimestampPrecisionMode timestampPrecisionMode;
-  public final UnsupportedTypeConversionBehavior unsupportedTypeConversionBehavior;
+  public final BinaryToTextHandlingMode binaryToTextHandlingMode;
   public final EnumSet<TableType> tableTypes;
   public final boolean useHoldlockInMerge;
 
@@ -809,8 +808,8 @@ public class JdbcSinkConfig extends AbstractConfig {
         ? ZoneOffset.UTC : zoneId;
     timestampPrecisionMode =
         TimestampPrecisionMode.valueOf(getString(TIMESTAMP_PRECISION_MODE_CONFIG).toUpperCase());
-    unsupportedTypeConversionBehavior = UnsupportedTypeConversionBehavior.valueOf(
-        getString(UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG).toUpperCase(Locale.ROOT));
+    binaryToTextHandlingMode = BinaryToTextHandlingMode.valueOf(
+        getString(BINARY_TO_TEXT_HANDLING_MODE_CONFIG).toUpperCase(Locale.ROOT));
     useHoldlockInMerge = getBoolean(MSSQL_USE_MERGE_HOLDLOCK);
     trimSensitiveLogsEnabled = getBoolean(TRIM_SENSITIVE_LOG_ENABLED);
     dateCalendarSystem = DateCalendarSystem.fromConfigValue(getString(DATE_CALENDAR_SYSTEM_CONFIG));

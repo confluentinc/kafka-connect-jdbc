@@ -20,7 +20,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 
-import io.confluent.connect.jdbc.sink.JdbcSinkConfig.UnsupportedTypeConversionBehavior;
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig.BinaryToTextHandlingMode;
 import io.confluent.connect.jdbc.util.EnumRecommender;
 import io.confluent.connect.jdbc.util.TableType;
 
@@ -190,31 +190,31 @@ public class JdbcSinkConfigTest {
   }
 
   @Test
-  public void shouldValidateUnsupportedTypeConversionBehavior() {
-    String key = JdbcSinkConfig.UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG;
+  public void shouldValidateBinaryToTextHandlingMode() {
+    String key = JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG;
 
     createConfig();
-    assertEquals(UnsupportedTypeConversionBehavior.FAIL, config.unsupportedTypeConversionBehavior);
+    assertEquals(BinaryToTextHandlingMode.FAIL, config.binaryToTextHandlingMode);
 
     props.put(key, "fail");
     createConfig();
-    assertEquals(UnsupportedTypeConversionBehavior.FAIL, config.unsupportedTypeConversionBehavior);
+    assertEquals(BinaryToTextHandlingMode.FAIL, config.binaryToTextHandlingMode);
 
     props.put(key, "FAIL");
     createConfig();
-    assertEquals(UnsupportedTypeConversionBehavior.FAIL, config.unsupportedTypeConversionBehavior);
+    assertEquals(BinaryToTextHandlingMode.FAIL, config.binaryToTextHandlingMode);
 
-    props.put(key, "allow_corrupted_write");
+    props.put(key, "hex");
     createConfig();
     assertEquals(
-        UnsupportedTypeConversionBehavior.ALLOW_CORRUPTED_WRITE,
-        config.unsupportedTypeConversionBehavior);
+        BinaryToTextHandlingMode.HEX,
+        config.binaryToTextHandlingMode);
 
-    props.put(key, "ALLOW_CORRUPTED_WRITE");
+    props.put(key, "HEX");
     createConfig();
     assertEquals(
-        UnsupportedTypeConversionBehavior.ALLOW_CORRUPTED_WRITE,
-        config.unsupportedTypeConversionBehavior);
+        BinaryToTextHandlingMode.HEX,
+        config.binaryToTextHandlingMode);
 
     props.put(key, "");
     assertThrows(ConfigException.class, this::createConfig);
@@ -222,11 +222,11 @@ public class JdbcSinkConfigTest {
     props.put(key, "warn");
     assertThrows(ConfigException.class, this::createConfig);
 
-    props.put(key, "Allow_Corrupted_Write");
+    props.put(key, "Hex");
     assertThrows(ConfigException.class, this::createConfig);
 
     assertEquals(
-        Arrays.asList("fail", "allow_corrupted_write"),
+        Arrays.asList("fail", "hex"),
         JdbcSinkConfig.CONFIG_DEF.configKeys().get(key).recommender.validValues(key, null));
   }
 

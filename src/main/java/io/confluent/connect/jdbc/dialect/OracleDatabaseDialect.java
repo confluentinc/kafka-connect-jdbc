@@ -16,9 +16,9 @@
 package io.confluent.connect.jdbc.dialect;
 
 import io.confluent.connect.jdbc.sink.JdbcSinkConfig;
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig.BinaryToTextHandlingMode;
 import io.confluent.connect.jdbc.sink.JdbcSinkConfig.InsertMode;
 import io.confluent.connect.jdbc.sink.JdbcSinkConfig.PrimaryKeyMode;
-import io.confluent.connect.jdbc.sink.JdbcSinkConfig.UnsupportedTypeConversionBehavior;
 import io.confluent.connect.jdbc.sink.PreparedStatementBinder;
 import io.confluent.connect.jdbc.sink.metadata.FieldsMetadata;
 import io.confluent.connect.jdbc.sink.metadata.SchemaPair;
@@ -75,7 +75,7 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
     }
   }
 
-  private final UnsupportedTypeConversionBehavior unsupportedTypeConversionBehavior;
+  private final BinaryToTextHandlingMode binaryToTextHandlingMode;
 
   /**
    * Create a new dialect instance with the given connector configuration.
@@ -84,8 +84,8 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
    */
   public OracleDatabaseDialect(AbstractConfig config) {
     super(config, new IdentifierRules(".", "\"", "\""));
-    this.unsupportedTypeConversionBehavior = config instanceof JdbcSinkConfig
-        ? ((JdbcSinkConfig) config).unsupportedTypeConversionBehavior
+    this.binaryToTextHandlingMode = config instanceof JdbcSinkConfig
+        ? ((JdbcSinkConfig) config).binaryToTextHandlingMode
         : null;
   }
 
@@ -109,6 +109,7 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
       InsertMode insertMode,
       boolean replaceNullWithDefault
   ) {
+    validateBinaryToTextMappings(fieldsMetadata, tableDefinition);
     return new PreparedStatementBinder(
         this,
         statement,
@@ -119,6 +120,26 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
         insertMode,
         replaceNullWithDefault
     );
+  }
+
+  private void validateBinaryToTextMappings(
+      FieldsMetadata fieldsMetadata,
+      TableDefinition tableDefinition
+  ) {
+    if (binaryToTextHandlingMode != BinaryToTextHandlingMode.FAIL
+        || fieldsMetadata == null
+        || tableDefinition == null) {
+      return;
+    }
+    for (SinkRecordField field : fieldsMetadata.allFields.values()) {
+      if (field.schemaType() == Schema.Type.BYTES
+          && !Decimal.LOGICAL_NAME.equals(field.schemaName())) {
+        ColumnDefinition colDef = tableDefinition.definitionForColumn(field.name());
+        if (colDef != null && (colDef.type() == Types.CLOB || colDef.type() == Types.NCLOB)) {
+          throw unsupportedTypeConversion(field.schemaType(), colDef, field.name());
+        }
+      }
+    }
   }
 
   @Override
@@ -159,10 +180,6 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
       case STRING:
         return maybeBindStringPrimitive(statement, index, schema, value, colDef, fieldName);
       case BYTES:
-        if (colDef.type() == Types.CLOB
-            && unsupportedTypeConversionBehavior == UnsupportedTypeConversionBehavior.FAIL) {
-          throw unsupportedTypeConversion(schema.type(), colDef, fieldName);
-        }
         if (colDef.type() != Types.BLOB) {
           break;
         }
@@ -203,8 +220,7 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
             + "%s.%s is %s. The connector cannot write a %s value to a %s column correctly, so "
             + "the stored data would be corrupted or truncated. Produce this field with a type "
             + "that matches the column, or change the column type to one that matches the "
-            + "field. To write the data anyway, set %s=allow_corrupted_write and restart the "
-            + "connector.",
+            + "field. To write the data anyway, set %s=hex and restart the connector.",
         fieldName,
         inputType,
         colDef.id().tableId(),
@@ -212,7 +228,7 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
         colDef.typeName(),
         inputType,
         colDef.typeName(),
-        JdbcSinkConfig.UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG));
+        JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG));
   }
 
   private boolean maybeBindStringPrimitive(

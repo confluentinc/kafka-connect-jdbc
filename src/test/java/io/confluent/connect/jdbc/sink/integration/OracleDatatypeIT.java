@@ -355,10 +355,10 @@ public class OracleDatatypeIT extends BaseConnectorIT {
     }
 
     @Test
-    public void testBytesToClobAllowCorruptedWrite() throws Exception {
+    public void testBytesToClobHex() throws Exception {
         createBytesToClobTable();
         props.put(JdbcSinkConfig.INSERT_MODE, "insert");
-        props.put(JdbcSinkConfig.UNSUPPORTED_TYPE_CONVERSION_BEHAVIOR_CONFIG, "allow_corrupted_write");
+        props.put(JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG, "hex");
         connect.configureConnector("jdbc-sink-connector", props);
         waitForConnectorToStart("jdbc-sink-connector", 1);
 
@@ -378,8 +378,47 @@ public class OracleDatatypeIT extends BaseConnectorIT {
         final Schema schema = bytesToClobSchema();
         produceRecord(schema, new Struct(schema).put("payload", new byte[200]).put("KEY", 1));
 
+        assertBytesToTextFailedWithNoRows("CLOB");
+    }
+
+    @Test
+    public void testBytesToClobFailsByDefaultOnNullValue() throws Exception {
+        createBytesToClobTable();
+        props.put(JdbcSinkConfig.INSERT_MODE, "insert");
+        connect.configureConnector("jdbc-sink-connector", props);
+        waitForConnectorToStart("jdbc-sink-connector", 1);
+
+        final Schema schema = SchemaBuilder.struct()
+            .field("payload", Schema.OPTIONAL_BYTES_SCHEMA)
+            .field("KEY", Schema.INT32_SCHEMA)
+            .build();
+        produceRecord(schema, new Struct(schema).put("payload", null).put("KEY", 1));
+
+        assertBytesToTextFailedWithNoRows("CLOB");
+    }
+
+    @Test
+    public void testBytesToNclobFailsByDefault() throws Exception {
+        try (Statement s = connection.createStatement()) {
+            s.execute("CREATE TABLE " + tableName + "("
+                + "\"payload\" NCLOB, "
+                + "KEY NUMBER NOT NULL, PRIMARY KEY (KEY)"
+                + ")");
+        }
+        props.put(JdbcSinkConfig.INSERT_MODE, "insert");
+        connect.configureConnector("jdbc-sink-connector", props);
+        waitForConnectorToStart("jdbc-sink-connector", 1);
+
+        final Schema schema = bytesToClobSchema();
+        produceRecord(schema, new Struct(schema).put("payload", new byte[200]).put("KEY", 1));
+
+        assertBytesToTextFailedWithNoRows("NCLOB");
+    }
+
+    private void assertBytesToTextFailedWithNoRows(String columnType) throws Exception {
         assertTasksFailedWithTrace("jdbc-sink-connector", 1,
-            "Unsupported type conversion: field 'payload' has Kafka Connect type BYTES");
+            "payload is " + columnType + ". The connector cannot write a BYTES value to a "
+                + columnType + " column correctly");
         try (Statement s = connection.createStatement()) {
             ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM " + tableName);
             assertTrue(rs.next());

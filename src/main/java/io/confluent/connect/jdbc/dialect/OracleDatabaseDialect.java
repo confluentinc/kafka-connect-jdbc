@@ -16,6 +16,7 @@
 package io.confluent.connect.jdbc.dialect;
 
 import io.confluent.connect.jdbc.sink.JdbcSinkConfig;
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig.BinaryToTextHandlingMode;
 import io.confluent.connect.jdbc.sink.JdbcSinkConfig.InsertMode;
 import io.confluent.connect.jdbc.sink.JdbcSinkConfig.PrimaryKeyMode;
 import io.confluent.connect.jdbc.sink.PreparedStatementBinder;
@@ -74,6 +75,8 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
     }
   }
 
+  private final BinaryToTextHandlingMode binaryToTextHandlingMode;
+
   /**
    * Create a new dialect instance with the given connector configuration.
    *
@@ -81,6 +84,9 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
    */
   public OracleDatabaseDialect(AbstractConfig config) {
     super(config, new IdentifierRules(".", "\"", "\""));
+    this.binaryToTextHandlingMode = config instanceof JdbcSinkConfig
+        ? ((JdbcSinkConfig) config).binaryToTextHandlingMode
+        : null;
   }
 
   @Override
@@ -103,6 +109,7 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
       InsertMode insertMode,
       boolean replaceNullWithDefault
   ) {
+    validateBinaryToTextMappings(fieldsMetadata, tableDefinition);
     return new PreparedStatementBinder(
         this,
         statement,
@@ -113,6 +120,26 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
         insertMode,
         replaceNullWithDefault
     );
+  }
+
+  private void validateBinaryToTextMappings(
+      FieldsMetadata fieldsMetadata,
+      TableDefinition tableDefinition
+  ) {
+    if (binaryToTextHandlingMode != BinaryToTextHandlingMode.FAIL
+        || fieldsMetadata == null
+        || tableDefinition == null) {
+      return;
+    }
+    for (SinkRecordField field : fieldsMetadata.allFields.values()) {
+      if (field.schemaType() == Schema.Type.BYTES
+          && !Decimal.LOGICAL_NAME.equals(field.schemaName())) {
+        ColumnDefinition colDef = tableDefinition.definitionForColumn(field.name());
+        if (colDef != null && (colDef.type() == Types.CLOB || colDef.type() == Types.NCLOB)) {
+          throw unsupportedTypeConversion(field.schemaType(), colDef, field.name());
+        }
+      }
+    }
   }
 
   @Override
@@ -181,6 +208,27 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
     }
 
     return super.maybeBindPrimitive(statement, index, schema, value, fieldName);
+  }
+
+  private ConnectException unsupportedTypeConversion(
+      Schema.Type inputType,
+      ColumnDefinition colDef,
+      String fieldName
+  ) {
+    return new ConnectException(String.format(
+        "Unsupported type conversion: field '%s' has Kafka Connect type %s, but target column "
+            + "%s.%s is %s. The connector cannot write a %s value to a %s column correctly, so "
+            + "the stored data would be corrupted or truncated. Produce this field with a type "
+            + "that matches the column, or change the column type to one that matches the "
+            + "field. To write the data anyway, set %s=hex and restart the connector.",
+        fieldName,
+        inputType,
+        colDef.id().tableId(),
+        colDef.id().name(),
+        colDef.typeName(),
+        inputType,
+        colDef.typeName(),
+        JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG));
   }
 
   private boolean maybeBindStringPrimitive(

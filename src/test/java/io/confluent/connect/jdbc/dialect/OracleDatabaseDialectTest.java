@@ -15,8 +15,15 @@
 
 package io.confluent.connect.jdbc.dialect;
 
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig;
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig.InsertMode;
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig.PrimaryKeyMode;
+import io.confluent.connect.jdbc.sink.metadata.FieldsMetadata;
+import io.confluent.connect.jdbc.sink.metadata.SinkRecordField;
 import io.confluent.connect.jdbc.util.ColumnDefinition;
+import io.confluent.connect.jdbc.util.ColumnId;
 import io.confluent.connect.jdbc.util.DateTimeUtils;
+import io.confluent.connect.jdbc.util.TableDefinition;
 import java.io.ByteArrayInputStream;
 import java.io.StringReader;
 import java.math.BigDecimal;
@@ -26,6 +33,11 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.ZoneOffset;
 import java.util.Calendar;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import org.apache.kafka.connect.data.Date;
 import org.apache.kafka.connect.data.Decimal;
@@ -33,6 +45,7 @@ import org.apache.kafka.connect.data.Schema;
 import org.apache.kafka.connect.data.Schema.Type;
 import org.apache.kafka.connect.data.Time;
 import org.apache.kafka.connect.data.Timestamp;
+import org.apache.kafka.connect.errors.ConnectException;
 import org.junit.Test;
 
 import io.confluent.connect.jdbc.util.QuoteMethod;
@@ -41,6 +54,8 @@ import io.confluent.connect.jdbc.util.TableId;
 import oracle.jdbc.OraclePreparedStatement;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Matchers.any;
 import static org.mockito.Matchers.eq;
 import static org.mockito.Mockito.mock;
@@ -376,6 +391,108 @@ public class OracleDatabaseDialectTest extends BaseDialectTest<OracleDatabaseDia
     verify(statement, times(1)).setBlob(eq(index), any(ByteArrayInputStream.class));
     dialect.bindField(statement, index, schema, value, colDefBinary, field);
     verify(statement, times(1)).setBytes(index, value);
+  }
+
+  @Test
+  public void shouldBindBytesToClobAndNclobWithSetBytes() throws SQLException {
+    int index = ThreadLocalRandom.current().nextInt();
+    byte[] value = new byte[]{42};
+    for (int jdbcType : new int[]{Types.CLOB, Types.NCLOB}) {
+      ColumnDefinition colDef = mock(ColumnDefinition.class);
+      when(colDef.type()).thenReturn(jdbcType);
+      for (OracleDatabaseDialect d : new OracleDatabaseDialect[]{failDialect(), hexDialect()}) {
+        PreparedStatement stmt = mock(PreparedStatement.class);
+        d.bindField(stmt, index, Schema.BYTES_SCHEMA, value, colDef, "payload");
+        d.bindField(stmt, index, Schema.OPTIONAL_BYTES_SCHEMA, null, colDef, "payload");
+        verify(stmt, times(1)).setBytes(index, value);
+        verify(stmt, times(1)).setObject(index, null);
+      }
+    }
+  }
+
+  @Test
+  public void shouldValidateBytesToTextMappingInStatementBinder() {
+    OracleDatabaseDialect failDialect = failDialect();
+    OracleDatabaseDialect hexDialect = hexDialect();
+    FieldsMetadata bytesValue =
+        fieldsMetadata(new SinkRecordField(Schema.OPTIONAL_BYTES_SCHEMA, "payload", false));
+    FieldsMetadata bytesKey =
+        fieldsMetadata(new SinkRecordField(Schema.BYTES_SCHEMA, "payload", true));
+    TableDefinition clob = tableWith("payload", Types.CLOB, "CLOB");
+    TableDefinition nclob = tableWith("payload", Types.NCLOB, "NCLOB");
+
+    ConnectException thrown = assertThrows(ConnectException.class,
+        () -> statementBinder(failDialect, bytesValue, clob));
+    assertEquals(binaryToTextMessage("payload", "CLOB"), thrown.getMessage());
+    thrown = assertThrows(ConnectException.class,
+        () -> statementBinder(failDialect, bytesValue, nclob));
+    assertEquals(binaryToTextMessage("payload", "NCLOB"), thrown.getMessage());
+    assertThrows(ConnectException.class, () -> statementBinder(failDialect, bytesKey, clob));
+
+    assertNotNull(statementBinder(hexDialect, bytesValue, clob));
+    assertNotNull(statementBinder(hexDialect, bytesValue, nclob));
+    assertNotNull(statementBinder(dialect, bytesValue, clob));
+    assertNotNull(statementBinder(failDialect, bytesValue, tableWith("payload", Types.BLOB, "BLOB")));
+    assertNotNull(statementBinder(failDialect, bytesValue, tableWith("other", Types.CLOB, "CLOB")));
+    assertNotNull(statementBinder(failDialect, bytesValue, null));
+    assertNotNull(statementBinder(failDialect, null, clob));
+    assertNotNull(statementBinder(failDialect,
+        fieldsMetadata(new SinkRecordField(Decimal.schema(2), "payload", false)), clob));
+    assertNotNull(statementBinder(failDialect,
+        fieldsMetadata(new SinkRecordField(Schema.STRING_SCHEMA, "payload", false)), clob));
+  }
+
+  private OracleDatabaseDialect failDialect() {
+    return new OracleDatabaseDialect(sinkConfigWithUrl("jdbc:oracle:thin://something"));
+  }
+
+  private OracleDatabaseDialect hexDialect() {
+    return new OracleDatabaseDialect(sinkConfigWithUrl(
+        "jdbc:oracle:thin://something",
+        JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG, "hex"));
+  }
+
+  private DatabaseDialect.StatementBinder statementBinder(
+      OracleDatabaseDialect d,
+      FieldsMetadata fields,
+      TableDefinition tableDefn
+  ) {
+    return d.statementBinder(mock(PreparedStatement.class), PrimaryKeyMode.NONE, null,
+        fields, tableDefn, InsertMode.INSERT, false);
+  }
+
+  private TableDefinition tableWith(String column, int jdbcType, String typeName) {
+    TableId tableId = new TableId(null, "APP", "NOTES");
+    ColumnDefinition colDef = new ColumnDefinition(
+        new ColumnId(tableId, column), jdbcType, typeName, null,
+        ColumnDefinition.Nullability.NULL, ColumnDefinition.Mutability.WRITABLE,
+        0, 0, false, 0, false, false, false, false, false);
+    return new TableDefinition(tableId, Collections.singletonList(colDef));
+  }
+
+  private FieldsMetadata fieldsMetadata(SinkRecordField... fields) {
+    Set<String> keys = new LinkedHashSet<>();
+    Set<String> nonKeys = new LinkedHashSet<>();
+    Map<String, SinkRecordField> all = new LinkedHashMap<>();
+    for (SinkRecordField field : fields) {
+      if (field.isPrimaryKey()) {
+        keys.add(field.name());
+      } else {
+        nonKeys.add(field.name());
+      }
+      all.put(field.name(), field);
+    }
+    return new FieldsMetadata(keys, nonKeys, all);
+  }
+
+  private String binaryToTextMessage(String column, String typeName) {
+    return "Unsupported type conversion: field '" + column + "' has Kafka Connect type BYTES, "
+        + "but target column \"APP\".\"NOTES\"." + column + " is " + typeName + ". The "
+        + "connector cannot write a BYTES value to a " + typeName + " column correctly, so the "
+        + "stored data would be corrupted or truncated. Produce this field with a type that "
+        + "matches the column, or change the column type to one that matches the field. To "
+        + "write the data anyway, set binary.to.text.handling.mode=hex and restart the "
+        + "connector.";
   }
 
   @Override

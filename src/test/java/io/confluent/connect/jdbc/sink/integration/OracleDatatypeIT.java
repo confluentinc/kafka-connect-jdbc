@@ -28,6 +28,7 @@ import java.util.Calendar;
 import java.util.Collections;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 import io.confluent.common.utils.IntegrationTest;
@@ -351,6 +352,116 @@ public class OracleDatatypeIT extends BaseConnectorIT {
             assertEquals(longString, rs.getString(2));
             return null;
         });
+    }
+
+    @Test
+    public void testBytesToClobHex() throws Exception {
+        createBytesToClobTable();
+        props.put(JdbcSinkConfig.INSERT_MODE, "insert");
+        props.put(JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG, "hex");
+        connect.configureConnector("jdbc-sink-connector", props);
+        waitForConnectorToStart("jdbc-sink-connector", 1);
+
+        assertBytesStoredInClob(1, 200, 400);
+        assertBytesStoredInClob(2, 2000, 4000);
+        assertBytesStoredInClob(3, 4000, 4000);
+        assertBytesStoredInClob(4, 6000, 12000);
+    }
+
+    @Test
+    public void testBytesToClobFailsByDefault() throws Exception {
+        createBytesToClobTable();
+        props.put(JdbcSinkConfig.INSERT_MODE, "insert");
+        connect.configureConnector("jdbc-sink-connector", props);
+        waitForConnectorToStart("jdbc-sink-connector", 1);
+
+        final Schema schema = bytesToClobSchema();
+        produceRecord(schema, new Struct(schema).put("payload", new byte[200]).put("KEY", 1));
+
+        assertBytesToTextFailedWithNoRows("CLOB");
+    }
+
+    @Test
+    public void testBytesToClobFailsByDefaultOnNullValue() throws Exception {
+        createBytesToClobTable();
+        props.put(JdbcSinkConfig.INSERT_MODE, "insert");
+        connect.configureConnector("jdbc-sink-connector", props);
+        waitForConnectorToStart("jdbc-sink-connector", 1);
+
+        final Schema schema = SchemaBuilder.struct()
+            .field("payload", Schema.OPTIONAL_BYTES_SCHEMA)
+            .field("KEY", Schema.INT32_SCHEMA)
+            .build();
+        produceRecord(schema, new Struct(schema).put("payload", null).put("KEY", 1));
+
+        assertBytesToTextFailedWithNoRows("CLOB");
+    }
+
+    @Test
+    public void testBytesToNclobFailsByDefault() throws Exception {
+        try (Statement s = connection.createStatement()) {
+            s.execute("CREATE TABLE " + tableName + "("
+                + "\"payload\" NCLOB, "
+                + "KEY NUMBER NOT NULL, PRIMARY KEY (KEY)"
+                + ")");
+        }
+        props.put(JdbcSinkConfig.INSERT_MODE, "insert");
+        connect.configureConnector("jdbc-sink-connector", props);
+        waitForConnectorToStart("jdbc-sink-connector", 1);
+
+        final Schema schema = bytesToClobSchema();
+        produceRecord(schema, new Struct(schema).put("payload", new byte[200]).put("KEY", 1));
+
+        assertBytesToTextFailedWithNoRows("NCLOB");
+    }
+
+    private void assertBytesToTextFailedWithNoRows(String columnType) throws Exception {
+        assertTasksFailedWithTrace("jdbc-sink-connector", 1,
+            "payload is " + columnType + ". The connector cannot write a BYTES value to a "
+                + columnType + " column correctly");
+        try (Statement s = connection.createStatement()) {
+            ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM " + tableName);
+            assertTrue(rs.next());
+            assertEquals(0, rs.getInt(1));
+        }
+    }
+
+    private void createBytesToClobTable() throws SQLException {
+        try (Statement s = connection.createStatement()) {
+            s.execute("CREATE TABLE " + tableName + "("
+                + "\"payload\" CLOB, "
+                + "KEY NUMBER NOT NULL, PRIMARY KEY (KEY)"
+                + ")");
+        }
+    }
+
+    private Schema bytesToClobSchema() {
+        return SchemaBuilder.struct()
+            .field("payload", Schema.BYTES_SCHEMA)
+            .field("KEY", Schema.INT32_SCHEMA)
+            .build();
+    }
+
+    private void assertBytesStoredInClob(int key, int size, int storedLength) throws Exception {
+        final byte[] bytes = new byte[size];
+        ThreadLocalRandom.current().nextBytes(bytes);
+        final Schema schema = bytesToClobSchema();
+        produceRecord(schema, new Struct(schema).put("payload", bytes).put("KEY", key));
+
+        waitForCommittedRecords("jdbc-sink-connector", Collections.singleton(tableName),
+            key, 1,
+            TimeUnit.MINUTES.toMillis(3));
+
+        final StringBuilder hex = new StringBuilder();
+        for (byte b : bytes) {
+            hex.append(String.format("%02X", b));
+        }
+        try (Statement s = connection.createStatement()) {
+            ResultSet rs = s.executeQuery(
+                "SELECT \"payload\" FROM " + tableName + " WHERE KEY = " + key);
+            assertTrue(rs.next());
+            assertEquals(hex.substring(0, storedLength), rs.getString(1));
+        }
     }
 
     private void assertProduced(

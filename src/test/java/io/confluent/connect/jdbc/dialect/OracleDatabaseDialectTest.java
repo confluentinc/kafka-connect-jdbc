@@ -436,10 +436,23 @@ public class OracleDatabaseDialectTest extends BaseDialectTest<OracleDatabaseDia
         fieldsMetadata(new SinkRecordField(Decimal.schema(2), "payload", false)), clob);
     failDialect.validateColumnMappings(
         fieldsMetadata(new SinkRecordField(Schema.STRING_SCHEMA, "payload", false)), clob);
+
+    OracleDatabaseDialect failNeverQuoteDialect = failDialectWithQuote("never");
+    TableDefinition upperClob = tableWith("PAYLOAD", Types.CLOB, "CLOB");
+    assertThrows(ConnectException.class,
+        () -> failNeverQuoteDialect.validateColumnMappings(bytesValue, upperClob));
+    failNeverQuoteDialect.validateColumnMappings(bytesValue, clob);
+    failDialect.validateColumnMappings(bytesValue, upperClob);
   }
 
   private OracleDatabaseDialect failDialect() {
     return new OracleDatabaseDialect(sinkConfigWithUrl("jdbc:oracle:thin://something"));
+  }
+
+  private OracleDatabaseDialect failDialectWithQuote(String quote) {
+    return new OracleDatabaseDialect(sinkConfigWithUrl(
+        "jdbc:oracle:thin://something",
+        JdbcSinkConfig.QUOTE_SQL_IDENTIFIERS_CONFIG, quote));
   }
 
   private OracleDatabaseDialect hexDialect() {

@@ -44,6 +44,7 @@ import org.apache.kafka.connect.data.Timestamp;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import io.confluent.connect.jdbc.dialect.DatabaseDialectProvider.SubprotocolBasedProvider;
 import io.confluent.connect.jdbc.sink.metadata.SinkRecordField;
@@ -132,7 +133,10 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
     for (SinkRecordField field : fieldsMetadata.allFields.values()) {
       if (field.schemaType() == Schema.Type.BYTES
           && !Decimal.LOGICAL_NAME.equals(field.schemaName())) {
-        ColumnDefinition colDef = tableDefinition.definitionForColumn(field.name());
+        String columnName = quoteSqlIdentifiers == QuoteMethod.NEVER
+            ? field.name().toUpperCase(Locale.ROOT)
+            : field.name();
+        ColumnDefinition colDef = tableDefinition.definitionForColumn(columnName);
         if (colDef != null && (colDef.type() == Types.CLOB || colDef.type() == Types.NCLOB)) {
           throw unsupportedTypeConversion(field.schemaType(), colDef, field.name());
         }

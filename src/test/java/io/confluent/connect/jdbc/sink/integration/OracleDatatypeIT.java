@@ -415,10 +415,35 @@ public class OracleDatatypeIT extends BaseConnectorIT {
         assertBytesToTextFailedWithNoRows("NCLOB");
     }
 
+    @Test
+    public void testBytesToClobFailsByDefaultWithUnquotedIdentifiers() throws Exception {
+        try (Statement s = connection.createStatement()) {
+            s.execute("CREATE TABLE " + tableName + "("
+                + "payload CLOB, "
+                + "KEY NUMBER NOT NULL, PRIMARY KEY (KEY)"
+                + ")");
+        }
+        props.put(JdbcSinkConfig.INSERT_MODE, "insert");
+        props.put(JdbcSinkConfig.QUOTE_SQL_IDENTIFIERS_CONFIG, "never");
+        connect.configureConnector("jdbc-sink-connector", props);
+        waitForConnectorToStart("jdbc-sink-connector", 1);
+
+        final Schema schema = bytesToClobSchema();
+        produceRecord(schema, new Struct(schema).put("payload", new byte[200]).put("KEY", 1));
+
+        assertTasksFailedWithTrace("jdbc-sink-connector", 1,
+            "PAYLOAD is CLOB. The connector cannot write a BYTES value to a CLOB column correctly");
+        assertNoRows();
+    }
+
     private void assertBytesToTextFailedWithNoRows(String columnType) throws Exception {
         assertTasksFailedWithTrace("jdbc-sink-connector", 1,
             "payload is " + columnType + ". The connector cannot write a BYTES value to a "
                 + columnType + " column correctly");
+        assertNoRows();
+    }
+
+    private void assertNoRows() throws SQLException {
         try (Statement s = connection.createStatement()) {
             ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM " + tableName);
             assertTrue(rs.next());

@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -74,6 +75,11 @@ public class JdbcSinkConfig extends AbstractConfig {
   public enum TimestampPrecisionMode {
     MICROSECONDS,
     NANOSECONDS
+  }
+
+  public enum BinaryToTextHandlingMode {
+    FAIL,
+    HEX
   }
 
   public static final List<String> DEFAULT_KAFKA_PK_NAMES = Collections.unmodifiableList(
@@ -305,6 +311,21 @@ public class JdbcSinkConfig extends AbstractConfig {
           + "the timestamp will be converted to microsecond precision. If set to "
           + "nanoseconds the timestamp will be converted to nanoseconds precision.";
 
+  public static final String BINARY_TO_TEXT_HANDLING_MODE_CONFIG =
+      "binary.to.text.handling.mode";
+  public static final String BINARY_TO_TEXT_HANDLING_MODE_DEFAULT =
+      BinaryToTextHandlingMode.FAIL.toString();
+  private static final String BINARY_TO_TEXT_HANDLING_MODE_DISPLAY =
+      "Binary to Text Handling Mode";
+  private static final String BINARY_TO_TEXT_HANDLING_MODE_DOC =
+      "Specifies how a BYTES field is handled when its target column is a text type such as "
+          + "CLOB or NCLOB. Supported modes are:\n"
+          + "``fail``\n"
+          + "    Fail the task when a BYTES field targets a CLOB or NCLOB column.\n"
+          + "``hex``\n"
+          + "    The legacy behavior. Bytes are stored as hex text. Depending on size, values may "
+          + "be truncated or rejected by the database.";
+
   public static final String TIMESTAMP_FIELDS_LIST = "timestamp.fields.list";
   private static final String TIMESTAMP_FIELDS_LIST_DEFAULT = "";
   private static final String TIMESTAMP_FIELDS_LIST_DOC =
@@ -348,6 +369,8 @@ public class JdbcSinkConfig extends AbstractConfig {
       EnumRecommender.in(DateTimezone.values());
   private static final EnumRecommender TIMESTAMP_PRECISION_MODE_RECOMMENDER =
       EnumRecommender.in(TimestampPrecisionMode.values());
+  private static final EnumRecommender BINARY_TO_TEXT_HANDLING_MODE_RECOMMENDER =
+      EnumRecommender.in(BinaryToTextHandlingMode.values());
   private static final EnumRecommender TABLE_TYPES_RECOMMENDER =
       EnumRecommender.in(TableType.values());
   public static final String MSSQL_USE_MERGE_HOLDLOCK = "mssql.use.merge.holdlock";
@@ -634,6 +657,19 @@ public class JdbcSinkConfig extends AbstractConfig {
             ConfigDef.Width.MEDIUM,
             STRING_OUTPUT_VALUE_COLUMN_NAME_DISPLAY
         )
+        .define(
+            BINARY_TO_TEXT_HANDLING_MODE_CONFIG,
+            ConfigDef.Type.STRING,
+            BINARY_TO_TEXT_HANDLING_MODE_DEFAULT,
+            EnumValidator.in(BinaryToTextHandlingMode.values()),
+            ConfigDef.Importance.LOW,
+            BINARY_TO_TEXT_HANDLING_MODE_DOC,
+            DATAMAPPING_GROUP,
+            11,
+            ConfigDef.Width.MEDIUM,
+            BINARY_TO_TEXT_HANDLING_MODE_DISPLAY,
+            BINARY_TO_TEXT_HANDLING_MODE_RECOMMENDER
+        )
         // DDL
         .define(
             AUTO_CREATE,
@@ -734,6 +770,7 @@ public class JdbcSinkConfig extends AbstractConfig {
   public final ZoneId zoneId;
   public final ZoneId dateTimeZoneId;
   public final TimestampPrecisionMode timestampPrecisionMode;
+  public final BinaryToTextHandlingMode binaryToTextHandlingMode;
   public final EnumSet<TableType> tableTypes;
   public final boolean useHoldlockInMerge;
 
@@ -771,6 +808,8 @@ public class JdbcSinkConfig extends AbstractConfig {
         ? ZoneOffset.UTC : zoneId;
     timestampPrecisionMode =
         TimestampPrecisionMode.valueOf(getString(TIMESTAMP_PRECISION_MODE_CONFIG).toUpperCase());
+    binaryToTextHandlingMode = BinaryToTextHandlingMode.valueOf(
+        getString(BINARY_TO_TEXT_HANDLING_MODE_CONFIG).toUpperCase(Locale.ROOT));
     useHoldlockInMerge = getBoolean(MSSQL_USE_MERGE_HOLDLOCK);
     trimSensitiveLogsEnabled = getBoolean(TRIM_SENSITIVE_LOG_ENABLED);
     dateCalendarSystem = DateCalendarSystem.fromConfigValue(getString(DATE_CALENDAR_SYSTEM_CONFIG));

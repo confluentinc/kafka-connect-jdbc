@@ -20,6 +20,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 
+import io.confluent.connect.jdbc.sink.JdbcSinkConfig.BinaryToTextHandlingMode;
 import io.confluent.connect.jdbc.util.EnumRecommender;
 import io.confluent.connect.jdbc.util.TableType;
 
@@ -186,6 +187,47 @@ public class JdbcSinkConfigTest {
     props.put(JdbcSinkConfig.CREDENTIALS_PROVIDER_CLASS_CONFIG,
         SqliteHelper.class.getName());
     createConfig();
+  }
+
+  @Test
+  public void shouldValidateBinaryToTextHandlingMode() {
+    String key = JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG;
+
+    createConfig();
+    assertEquals(BinaryToTextHandlingMode.FAIL, config.binaryToTextHandlingMode);
+
+    props.put(key, "fail");
+    createConfig();
+    assertEquals(BinaryToTextHandlingMode.FAIL, config.binaryToTextHandlingMode);
+
+    props.put(key, "FAIL");
+    createConfig();
+    assertEquals(BinaryToTextHandlingMode.FAIL, config.binaryToTextHandlingMode);
+
+    props.put(key, "hex");
+    createConfig();
+    assertEquals(
+        BinaryToTextHandlingMode.HEX,
+        config.binaryToTextHandlingMode);
+
+    props.put(key, "HEX");
+    createConfig();
+    assertEquals(
+        BinaryToTextHandlingMode.HEX,
+        config.binaryToTextHandlingMode);
+
+    props.put(key, "");
+    assertThrows(ConfigException.class, this::createConfig);
+
+    props.put(key, "warn");
+    assertThrows(ConfigException.class, this::createConfig);
+
+    props.put(key, "Hex");
+    assertThrows(ConfigException.class, this::createConfig);
+
+    assertEquals(
+        Arrays.asList("fail", "hex"),
+        JdbcSinkConfig.CONFIG_DEF.configKeys().get(key).recommender.validValues(key, null));
   }
 
   protected void createConfig() {

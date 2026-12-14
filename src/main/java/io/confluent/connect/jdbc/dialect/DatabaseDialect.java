@@ -571,6 +571,20 @@ public interface DatabaseDialect extends ConnectionProvider {
   }
 
   /**
+   * Validate that the record fields can be written to the columns of the table. By default, no
+   * validation is done.
+   *
+   * @param fieldsMetadata          the field metadata; may not be null
+   * @param tableDefinition         the table definition; may be null
+   * @throws ConnectException       if a field cannot be written to its column
+   */
+  default void validateColumnMappings(
+      FieldsMetadata fieldsMetadata,
+      TableDefinition tableDefinition
+  ) {
+  }
+
+  /**
    * Validate if dialect specific column types are compatible with connector.
    * Sometimes JDBC treats some column types in a SQL database the same
    * (eg, MSSQL Server's DATETIME and DATETIME2 are considered {@link java.sql.Time}).

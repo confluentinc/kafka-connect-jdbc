@@ -321,10 +321,12 @@ public class JdbcSinkConfig extends AbstractConfig {
       "Specifies how a BYTES field is handled when its target column is a text type such as "
           + "CLOB or NCLOB. Supported modes are:\n"
           + "``fail``\n"
-          + "    Fail the task when a BYTES field targets a CLOB or NCLOB column.\n"
+          + "    Fail the task when a BYTES field targets a CLOB or NCLOB column. The task fails "
+          + "even when errors.tolerance=all and a dead letter queue are configured.\n"
           + "``hex``\n"
           + "    The legacy behavior. Bytes are stored as hex text. Depending on size, values may "
-          + "be truncated or rejected by the database.";
+          + "be truncated or rejected by the database.\n"
+          + "Currently applies only to Oracle; ignored for other databases.";
 
   public static final String TIMESTAMP_FIELDS_LIST = "timestamp.fields.list";
   private static final String TIMESTAMP_FIELDS_LIST_DEFAULT = "";

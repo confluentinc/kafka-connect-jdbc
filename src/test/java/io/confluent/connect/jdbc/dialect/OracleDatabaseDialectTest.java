@@ -486,13 +486,11 @@ public class OracleDatabaseDialectTest extends BaseDialectTest<OracleDatabaseDia
   }
 
   private String binaryToTextMessage(String column, String typeName) {
-    return "Unsupported type conversion: field '" + column + "' has Kafka Connect type BYTES, "
-        + "but target column \"APP\".\"NOTES\"." + column + " is " + typeName + ". The "
-        + "connector cannot write a BYTES value to a " + typeName + " column correctly, so the "
-        + "stored data would be corrupted or truncated. Produce this field with a type that "
-        + "matches the column, or change the column type to one that matches the field. To "
-        + "write the data anyway, set binary.to.text.handling.mode=hex and restart the "
-        + "connector.";
+    return "Cannot write BYTES field '" + column + "' to " + typeName + " column "
+        + "\"APP\".\"NOTES\"." + column + ": the connector can only store BYTES in a "
+        + typeName + " column as hex text, which may be truncated. To write this field "
+        + "correctly, produce it as a STRING, or change the column to BLOB. To store it as hex "
+        + "text anyway, set binary.to.text.handling.mode=hex.";
   }
 
   @Override

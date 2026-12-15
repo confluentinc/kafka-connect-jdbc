@@ -432,14 +432,13 @@ public class OracleDatatypeIT extends BaseConnectorIT {
         produceRecord(schema, new Struct(schema).put("payload", new byte[200]).put("KEY", 1));
 
         assertTasksFailedWithTrace("jdbc-sink-connector", 1,
-            "PAYLOAD is CLOB. The connector cannot write a BYTES value to a CLOB column correctly");
+            "Cannot write BYTES field 'payload' to CLOB column");
         assertNoRows();
     }
 
     private void assertBytesToTextFailedWithNoRows(String columnType) throws Exception {
         assertTasksFailedWithTrace("jdbc-sink-connector", 1,
-            "payload is " + columnType + ". The connector cannot write a BYTES value to a "
-                + columnType + " column correctly");
+            "Cannot write BYTES field 'payload' to " + columnType + " column");
         assertNoRows();
     }
 

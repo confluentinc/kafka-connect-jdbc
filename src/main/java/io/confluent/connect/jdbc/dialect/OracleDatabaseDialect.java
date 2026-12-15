@@ -138,7 +138,7 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
             : field.name();
         ColumnDefinition colDef = tableDefinition.definitionForColumn(columnName);
         if (colDef != null && (colDef.type() == Types.CLOB || colDef.type() == Types.NCLOB)) {
-          throw unsupportedTypeConversion(field.schemaType(), colDef, field.name());
+          throw bytesToTextNotSupported(colDef, field.name());
         }
       }
     }
@@ -212,23 +212,16 @@ public class OracleDatabaseDialect extends GenericDatabaseDialect {
     return super.maybeBindPrimitive(statement, index, schema, value, fieldName);
   }
 
-  private ConnectException unsupportedTypeConversion(
-      Schema.Type inputType,
-      ColumnDefinition colDef,
-      String fieldName
-  ) {
+  private ConnectException bytesToTextNotSupported(ColumnDefinition colDef, String fieldName) {
     return new ConnectException(String.format(
-        "Unsupported type conversion: field '%s' has Kafka Connect type %s, but target column "
-            + "%s.%s is %s. The connector cannot write a %s value to a %s column correctly, so "
-            + "the stored data would be corrupted or truncated. Produce this field with a type "
-            + "that matches the column, or change the column type to one that matches the "
-            + "field. To write the data anyway, set %s=hex and restart the connector.",
+        "Cannot write BYTES field '%s' to %s column %s.%s: the connector can only store BYTES "
+            + "in a %s column as hex text, which may be truncated. To write this field "
+            + "correctly, produce it as a STRING, or change the column to BLOB. To store it as "
+            + "hex text anyway, set %s=hex.",
         fieldName,
-        inputType,
+        colDef.typeName(),
         colDef.id().tableId(),
         colDef.id().name(),
-        colDef.typeName(),
-        inputType,
         colDef.typeName(),
         JdbcSinkConfig.BINARY_TO_TEXT_HANDLING_MODE_CONFIG));
   }

@@ -37,6 +37,7 @@ import io.confluent.connect.jdbc.dialect.DatabaseDialect.StatementBinder;
 import io.confluent.connect.jdbc.sink.metadata.FieldsMetadata;
 import io.confluent.connect.jdbc.sink.metadata.SchemaPair;
 import io.confluent.connect.jdbc.util.ColumnId;
+import io.confluent.connect.jdbc.util.TableDefinition;
 import io.confluent.connect.jdbc.util.TableId;
 
 import static java.util.Objects.isNull;
@@ -126,6 +127,8 @@ public class BufferedRecords {
           tableId,
           fieldsMetadata
       );
+      final TableDefinition tableDefinition = dbStructure.tableDefinition(connection, tableId);
+      dbDialect.validateColumnMappings(fieldsMetadata, tableDefinition);
       final String insertSql = getInsertSql();
       final String deleteSql = getDeleteSql();
       log.debug(
@@ -142,7 +145,7 @@ public class BufferedRecords {
           config.pkMode,
           schemaPair,
           fieldsMetadata,
-          dbStructure.tableDefinition(connection, tableId),
+          tableDefinition,
           config.insertMode,
           config.replaceNullWithDefault
       );
@@ -153,7 +156,7 @@ public class BufferedRecords {
             config.pkMode,
             schemaPair,
             fieldsMetadata,
-            dbStructure.tableDefinition(connection, tableId),
+            tableDefinition,
             config.insertMode,
             config.replaceNullWithDefault
         );

@@ -11,6 +11,10 @@ agent:
   machine:
     type: s1-prod-ubuntu24-04-amd64-1
 
+auto_cancel:
+  running:
+    when: "true"
+
 fail_fast:
   cancel:
     when: "true"
@@ -99,10 +103,6 @@ after_pipeline:
           - checkout
           - artifact pull workflow target
           - emit-sonarqube-data --run_only_sonar_scan
-auto_cancel:
-  running:
-    when: "true"
-
 promotions:
   - name: Release incremental f/w version
     pipeline_file: release-internal-version.yml

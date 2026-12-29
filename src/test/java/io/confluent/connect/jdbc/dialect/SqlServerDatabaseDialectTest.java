@@ -16,7 +16,10 @@
 package io.confluent.connect.jdbc.dialect;
 
 import java.sql.CallableStatement;
+import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.Driver;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
@@ -25,6 +28,8 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadLocalRandom;
 
 import io.confluent.connect.jdbc.util.ColumnDefinition;
@@ -44,6 +49,7 @@ import io.confluent.connect.jdbc.util.TableId;
 import org.mockito.Mockito;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -68,6 +74,59 @@ public class SqlServerDatabaseDialectTest extends BaseDialectTest<SqlServerDatab
 
   protected SqlServerDatabaseDialect createDialect(AbstractConfig config) {
     return new MockSqlServerDatabaseDialect(config);
+  }
+
+  @Test
+  public void shouldLimitSocketTimeoutOnlyWhileConnectingWithStrictEncryption() {
+    String url = "jdbc:sqlserver://something:1433";
+    assertEquals("10000", socketTimeout(url, "connection.encrypt", "strict"));
+    assertEquals("10000", socketTimeout(url, "connection.encrypt", "Strict"));
+    assertEquals("10000", socketTimeout(url + ";encrypt=true", "connection.encrypt", "strict"));
+    assertEquals("10000", socketTimeout(url + ";encrypt=strict"));
+
+    assertNull(socketTimeout(url));
+    assertNull(socketTimeout(url, "connection.encrypt", "true"));
+    assertNull(socketTimeout(url + ";encrypt=strict", "connection.encrypt", "true"));
+    assertNull(socketTimeout("jdbc:jtds:sqlserver://something", "connection.encrypt", "strict"));
+  }
+
+  @Test
+  public void shouldKeepUserSocketTimeoutWithStrictEncryption() {
+    String url = "jdbc:sqlserver://something:1433";
+    assertEquals("60000", socketTimeout(url,
+        "connection.encrypt", "strict", "connection.socketTimeout", "60000"));
+    assertNull(socketTimeout(url + ";socketTimeout=60000", "connection.encrypt", "strict"));
+  }
+
+  private Object socketTimeout(String url, String... props) {
+    return createDialect(sourceConfigWithUrl(url, props))
+        .addConnectionProperties(new Properties()).get("socketTimeout");
+  }
+
+  @Test
+  public void shouldRemoveSocketTimeoutOnceConnectedWithStrictEncryption() throws SQLException {
+    Connection strict = mockConnection();
+    Connection notStrict = mockConnection();
+    Driver driver = mock(Driver.class);
+    when(driver.connect(Mockito.startsWith("jdbc:stub-sqlserver:"), Mockito.any(Properties.class)))
+        .thenReturn(strict, notStrict);
+    DriverManager.registerDriver(driver);
+    try {
+      String url = "jdbc:stub-sqlserver://something";
+      createDialect(sourceConfigWithUrl(url, "connection.encrypt", "strict")).getConnection();
+      createDialect(sourceConfigWithUrl(url, "connection.encrypt", "true")).getConnection();
+    } finally {
+      DriverManager.deregisterDriver(driver);
+    }
+    verify(strict).setNetworkTimeout(Mockito.any(Executor.class), Mockito.eq(0));
+    verify(notStrict, Mockito.never())
+        .setNetworkTimeout(Mockito.any(Executor.class), Mockito.anyInt());
+  }
+
+  private static Connection mockConnection() throws SQLException {
+    Connection connection = mock(Connection.class);
+    when(connection.getMetaData()).thenReturn(mock(DatabaseMetaData.class));
+    return connection;
   }
 
   @Test

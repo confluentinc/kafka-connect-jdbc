@@ -44,6 +44,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
+import java.util.regex.Pattern;
 
 import io.confluent.connect.jdbc.dialect.DatabaseDialectProvider.SubprotocolBasedProvider;
 import io.confluent.connect.jdbc.sink.JdbcSinkConfig.InsertMode;
@@ -95,6 +96,16 @@ public class SqlServerDatabaseDialect extends GenericDatabaseDialect {
    */
   private static String DATETIME = "datetime";
 
+  private static final String ENCRYPT_PROPERTY = "encrypt";
+  private static final String ENCRYPT_STRICT = "strict";
+  private static final String SOCKET_TIMEOUT_PROPERTY = "socketTimeout";
+  private static final int STRICT_CONNECT_TIMEOUT_MS = 10_000;
+  private static final Pattern URL_ENCRYPT_STRICT =
+      Pattern.compile(";\\s*encrypt\\s*=\\s*(?:strict|\\{strict\\})\\s*(?:;|$)",
+          Pattern.CASE_INSENSITIVE);
+  private static final Pattern URL_SOCKET_TIMEOUT =
+      Pattern.compile(";\\s*socketTimeout\\s*=", Pattern.CASE_INSENSITIVE);
+
   private boolean verifiedSqlServerTimestamp = false;
 
   /**
@@ -122,6 +133,49 @@ public class SqlServerDatabaseDialect extends GenericDatabaseDialect {
   public SqlServerDatabaseDialect(AbstractConfig config) {
     super(config, new IdentifierRules(".", "[", "]"));
     jtdsDriver = jdbcUrlInfo == null ? false : jdbcUrlInfo.subprotocol().matches("jtds");
+  }
+
+  /**
+   * Opens a connection. With {@code encrypt=strict}, the time the driver waits for each server
+   * response is limited until the connection is open. A server older than SQL Server 2022 leaves
+   * the strict TLS handshake unanswered for about two minutes, and the driver applies only
+   * {@code socketTimeout} to that wait, not {@code loginTimeout}. The limit is removed once
+   * connected so that it does not apply to queries. A {@code socketTimeout} set by the user is
+   * left as it is.
+   */
+  @Override
+  public Connection getConnection() throws SQLException {
+    Connection connection = super.getConnection();
+    if (limitsStrictConnect(super.addConnectionProperties(new Properties()))) {
+      try {
+        connection.setNetworkTimeout(Runnable::run, 0);
+      } catch (SQLException e) {
+        connection.close();
+        throw e;
+      }
+    }
+    return connection;
+  }
+
+  @Override
+  protected Properties addConnectionProperties(Properties properties) {
+    Properties result = super.addConnectionProperties(properties);
+    if (limitsStrictConnect(result)) {
+      result.setProperty(SOCKET_TIMEOUT_PROPERTY, String.valueOf(STRICT_CONNECT_TIMEOUT_MS));
+    }
+    return result;
+  }
+
+  private boolean limitsStrictConnect(Properties properties) {
+    if (jtdsDriver || properties.containsKey(SOCKET_TIMEOUT_PROPERTY)
+        || URL_SOCKET_TIMEOUT.matcher(jdbcUrl).find()) {
+      return false;
+    }
+    // The driver lets the encrypt property override the one in the URL.
+    Object encrypt = properties.get(ENCRYPT_PROPERTY);
+    return encrypt != null
+        ? ENCRYPT_STRICT.equalsIgnoreCase(encrypt.toString().trim())
+        : URL_ENCRYPT_STRICT.matcher(jdbcUrl).find();
   }
 
   @Override
